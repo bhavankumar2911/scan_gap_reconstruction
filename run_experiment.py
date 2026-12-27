@@ -1,8 +1,11 @@
 import logging
+import os
 import sys
 from argparse import ArgumentParser, Namespace
 from datetime import datetime
 from pathlib import Path
+
+os.environ["KERAS_BACKEND"] = "torch"
 
 from experiment_tracking.experiment_directory_manager import (
     ExperimentDirectoryManager,

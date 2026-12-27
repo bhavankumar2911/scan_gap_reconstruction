@@ -3,7 +3,7 @@ from framework.experiment_configuration_loader import (
     check_exact_keys,
 )
 from framework.reconstructor_registry import ReconstructorBuilder
-from reconstructors.directional_interpolation_reconstructor import (
+from reconstructors.directional_interpolation.directional_interpolation_reconstructor import (
     DirectionalInterpolationReconstructor,
 )
 
