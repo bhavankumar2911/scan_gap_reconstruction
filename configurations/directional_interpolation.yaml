@@ -1,0 +1,10 @@
+reconstructor: directional_interpolation
+architecture: {}
+method_settings:
+  gap_length_exponent: 2.0
+  height_difference_softening: 0.02
+training:
+  seed: 2026
+  quick_run: false
+loss: {}
+upstream: {}
