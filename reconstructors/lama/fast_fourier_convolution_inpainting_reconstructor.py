@@ -34,8 +34,8 @@ class FastFourierConvolutionInpaintingReconstructor(TrainableImageReconstructor)
         network_output = self.model.predict_on_batch(network_input[numpy.newaxis])
         return self.image_padder.crop_to_shape(network_output[0, :, :, 0], measured_image.shape)
 
-    @staticmethod
     def make_network_input(
+        self,
         measured_image: NDArray[numpy.float32],
         missing_mask: NDArray[numpy.bool_],
     ) -> NDArray[numpy.float32]:

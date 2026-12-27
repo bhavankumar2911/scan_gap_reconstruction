@@ -1,0 +1,21 @@
+reconstructor: lama
+architecture:
+  residual_blocks: 9
+  base_channels: 64
+method_settings: {}
+training:
+  seed: 2026
+  quick_run: false
+  learning_rate: 0.001
+  batch_size: 8
+  crop_size: 192
+  crops_per_image: 2
+  maximum_epochs: 100
+  number_of_selection_images: 16
+  learning_rate_reduction_factor: 0.5
+  learning_rate_patience: 5
+  minimum_learning_rate: 0.000001
+  early_stopping_patience: 12
+loss:
+  masked_absolute_error: 1.0
+upstream: {}

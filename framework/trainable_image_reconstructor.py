@@ -2,6 +2,8 @@ from abc import abstractmethod
 from pathlib import Path
 
 import keras
+import numpy
+from numpy.typing import NDArray
 
 from framework.image_reconstructor import ImageReconstructor
 
@@ -12,6 +14,14 @@ class TrainableImageReconstructor(ImageReconstructor):
 
     @abstractmethod
     def build_model(self) -> keras.Model:
+        raise NotImplementedError
+
+    @abstractmethod
+    def make_network_input(
+        self,
+        measured_image: NDArray[numpy.float32],
+        missing_mask: NDArray[numpy.bool_],
+    ) -> NDArray[numpy.float32]:
         raise NotImplementedError
 
     @property

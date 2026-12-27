@@ -12,6 +12,7 @@ from framework.experiment_configuration_loader import (
     ExperimentConfiguration,
 )
 from framework.run_environment_paths import RunEnvironmentPaths
+from framework.sequence_level_dataset_splitter import SequenceLevelSplit
 
 
 @dataclass(frozen=True)
@@ -85,6 +86,19 @@ class RunInformationRecorder:
             "paths": paths.to_dictionary(),
         }
         self._save_information()
+
+    def record_data_and_device(
+        self, split: SequenceLevelSplit, device_type: str, gpu_name: str | None
+    ) -> None:
+        self.information["dataset_names"] = [split.dataset_name]
+        self.information["split_fingerprint"] = split.fingerprint
+        self.information["device_type"] = device_type
+        self.information["gpu_name"] = gpu_name
+        self._save_information()
+
+    @property
+    def is_running_on_colab(self) -> bool:
+        return self.information["machine_type"] == "colab"
 
     def record_end(self, status: str, end_time: datetime) -> None:
         self.information["status"] = status

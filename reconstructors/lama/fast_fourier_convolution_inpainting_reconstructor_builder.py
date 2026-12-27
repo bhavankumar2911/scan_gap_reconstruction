@@ -14,7 +14,6 @@ class FastFourierConvolutionInpaintingReconstructorBuilder(ReconstructorBuilder)
         self, configuration: ExperimentConfiguration
     ) -> FastFourierConvolutionInpaintingReconstructor:
         check_exact_keys(configuration.method_settings, set(), "method_settings")
-        check_exact_keys(configuration.loss, set(), "loss")
         check_exact_keys(configuration.upstream, set(), "upstream")
         check_exact_keys(
             configuration.architecture, set(self.ARCHITECTURE_SETTING_NAMES), "architecture"
