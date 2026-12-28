@@ -15,7 +15,10 @@ class ExperimentIdentifierMaker:
     def _describe_architecture(configuration: ExperimentConfiguration) -> str:
         description_parts = [configuration.reconstructor]
         for setting_name, value in configuration.architecture.items():
-            description_parts.append(f"{str(value).replace('.', 'p')}_{setting_name}")
+            if isinstance(value, str):
+                description_parts.append(value)
+            else:
+                description_parts.append(f"{str(value).replace('.', 'p')}_{setting_name}")
         description = "_".join(description_parts)
         if re.fullmatch(r"[a-z0-9_]+", description) is None:
             raise ValueError(

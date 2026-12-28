@@ -14,6 +14,7 @@ from framework.missing_region_mask_maker import MissingRegionMaskMaker
 from framework.split_image_provider import NamedImage
 from framework.trainable_image_reconstructor import TrainableImageReconstructor
 from framework.training_callbacks import (
+    BestModelSavingCallback,
     EpochLoggingCallback,
     SelectionPeakSignalToNoiseRatioCallback,
     TrainingHistoryCallback,
@@ -61,12 +62,13 @@ class ReconstructorTrainer:
             len(training_images),
             len(training_dataset),
         )
+        callbacks = self._make_callbacks(reconstructor, best_model_path, training_history_path)
         reconstructor.model.fit(
             training_dataset,
             epochs=self.settings.maximum_epochs,
             shuffle=False,
             verbose=0,
-            callbacks=self._make_callbacks(reconstructor, best_model_path, training_history_path),
+            callbacks=callbacks,
         )
 
     def _compile(self, model: keras.Model) -> None:
@@ -100,8 +102,19 @@ class ReconstructorTrainer:
         training_history_path: Path,
     ) -> list[keras.callbacks.Callback]:
         monitored_value = {"monitor": "selection_psnr", "mode": "max"}
+        selection_callback = SelectionPeakSignalToNoiseRatioCallback(
+            reconstructor, self.selection_evaluator
+        )
+        history_callback = TrainingHistoryCallback(training_history_path, list(self.loss_weights))
+        score_to_beat = float("-inf")
+        if reconstructor.HAS_PRETRAINED_STARTING_WEIGHTS:
+            starting_scores = selection_callback.calculate_selection_scores()
+            score_to_beat = starting_scores["selection_psnr"]
+            reconstructor.save_best_model(best_model_path)
+            history_callback.write_row(0, starting_scores)
+            logger.info("Starting weights: selection_psnr %.3f", score_to_beat)
         return [
-            SelectionPeakSignalToNoiseRatioCallback(reconstructor, self.selection_evaluator),
+            selection_callback,
             keras.callbacks.ReduceLROnPlateau(
                 **monitored_value,
                 factor=self.settings.learning_rate_reduction_factor,
@@ -109,15 +122,13 @@ class ReconstructorTrainer:
                 min_delta=0.0,
                 min_lr=self.settings.minimum_learning_rate,
             ),
-            keras.callbacks.ModelCheckpoint(
-                str(best_model_path), **monitored_value, save_best_only=True
-            ),
-            TrainingHistoryCallback(training_history_path),
+            BestModelSavingCallback(reconstructor, best_model_path, score_to_beat),
+            history_callback,
             EpochLoggingCallback(),
             keras.callbacks.TerminateOnNaN(),
             keras.callbacks.EarlyStopping(
                 **monitored_value,
                 patience=self.settings.early_stopping_patience,
-                restore_best_weights=True,
+                baseline=score_to_beat,
             ),
         ]

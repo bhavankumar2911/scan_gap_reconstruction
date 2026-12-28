@@ -7,7 +7,6 @@ from pathlib import Path
 
 os.environ["KERAS_BACKEND"] = "torch"
 
-from datasets.dataset_registry import DatasetRegistry
 from experiment_tracking.compute_device_reader import ComputeDeviceReader
 from experiment_tracking.experiment_directory_manager import (
     ExperimentDirectoryManager,
@@ -25,23 +24,19 @@ from framework.experiment_configuration_loader import (
     ExperimentConfiguration,
     ExperimentConfigurationLoader,
 )
+from framework.experiment_data_provider import ExperimentDataProvider
 from framework.image_reconstructor import ImageReconstructor
 from framework.masked_image_evaluator import MaskedImageEvaluator
-from framework.missing_region_mask_maker import MissingRegionMaskMaker
 from framework.reconstructor_trainer import ReconstructorTrainer
 from framework.run_environment_paths import RunEnvironmentPaths
-from framework.sequence_level_dataset_splitter import SequenceLevelDatasetSplitter
-from framework.split_image_provider import NamedImage, SplitImageProvider
 from framework.trainable_image_reconstructor import TrainableImageReconstructor
 from reconstructors.registered_reconstructors import (
     make_reconstructor_registry,
 )
+from verification.experiment_verifier import ExperimentVerifier
 
 REPOSITORY_DIRECTORY: Path = Path(__file__).resolve().parent
 SPLIT_PATH: Path = REPOSITORY_DIRECTORY / "data" / "splits" / "sequence_level_split.json"
-DATASET_NAME: str = "epfl_sicm_images"
-QUICK_RUN_TRAINING_IMAGES: int = 8
-QUICK_RUN_VALIDATION_IMAGES: int = 3
 logger: logging.Logger = logging.getLogger("scan_gap_reconstruction")
 
 
@@ -49,6 +44,7 @@ def parse_arguments() -> Namespace:
     argument_parser = ArgumentParser()
     argument_parser.add_argument("--configuration", type=Path, required=True)
     argument_parser.add_argument("--quick-run", action="store_true")
+    argument_parser.add_argument("--deep-reconstructor-experiment-id")
     RunEnvironmentPaths.add_arguments(argument_parser, REPOSITORY_DIRECTORY)
     return argument_parser.parse_args()
 
@@ -76,72 +72,67 @@ def run_experiment_stages(
     experiment_directory: Path,
     recorder: RunInformationRecorder,
 ) -> None:
-    reconstructor = make_reconstructor_registry().build_reconstructor(configuration)
-    logger.info("Built %s.", type(reconstructor).__name__)
-    dataset_source = DatasetRegistry().make_dataset_source(DATASET_NAME, paths.data_directory)
-    split = SequenceLevelDatasetSplitter(dataset_source, SPLIT_PATH).load_verified_split()
-    logger.info("The images match the frozen split.")
     device_reader = ComputeDeviceReader()
-    recorder.record_data_and_device(
-        split, device_reader.read_device_type(), device_reader.read_gpu_name()
-    )
-    image_provider = SplitImageProvider(dataset_source, split)
-    mask_maker = MissingRegionMaskMaker(configuration.training.seed)
-    validation_images = image_provider.load_images("validation")
+    device_type = device_reader.read_device_type()
+    data_provider = ExperimentDataProvider(paths.data_directory, SPLIT_PATH, configuration)
+    logger.info("The images match the frozen split.")
+    recorder.record_data_and_device(data_provider.split, device_type, device_reader.read_gpu_name())
+    registry = make_reconstructor_registry(paths)
+    reconstructor = registry.build_reconstructor(configuration)
+    logger.info("Built %s.", type(reconstructor).__name__)
 
     if isinstance(reconstructor, TrainableImageReconstructor):
         if (
             recorder.is_running_on_colab
             and not configuration.training.quick_run
-            and device_reader.read_device_type() != "cuda"
+            and device_type != "cuda"
         ):
             raise RuntimeError("Full training on Colab needs a GPU. Change the runtime type.")
         train_reconstructor(
-            reconstructor,
-            configuration,
-            mask_maker,
-            image_provider.load_images("train"),
-            validation_images,
-            experiment_directory,
+            reconstructor, configuration, data_provider, experiment_directory, recorder
         )
 
-    if configuration.training.quick_run:
-        validation_images = select_evenly_spaced(validation_images, QUICK_RUN_VALIDATION_IMAGES)
-    evaluate_reconstructor(reconstructor, mask_maker, validation_images, experiment_directory)
-
-
-def select_evenly_spaced(images: list[NamedImage], number_of_images: int) -> list[NamedImage]:
-    number_of_selected_images = min(number_of_images, len(images))
-    return [
-        images[index * len(images) // number_of_selected_images]
-        for index in range(number_of_selected_images)
-    ]
+    validation_evaluator = data_provider.make_validation_evaluator()
+    evaluate_reconstructor(reconstructor, validation_evaluator, experiment_directory)
+    report = ExperimentVerifier(paths.experiments_directory, registry).verify(
+        experiment_directory, validation_evaluator
+    )
+    for check in report.checks:
+        logger.info(
+            "%s: %s (%s)", "PASS" if check.has_passed else "FAIL", check.name, check.reason
+        )
+    logger.info("Verification verdict: %s", report.verdict)
 
 
 def train_reconstructor(
     reconstructor: TrainableImageReconstructor,
     configuration: ExperimentConfiguration,
-    mask_maker: MissingRegionMaskMaker,
-    training_images: list[NamedImage],
-    validation_images: list[NamedImage],
+    data_provider: ExperimentDataProvider,
     experiment_directory: Path,
+    recorder: RunInformationRecorder,
 ) -> None:
     if configuration.training.network_training is None:
         raise ValueError("A trainable method needs the network training settings.")
-    if configuration.training.quick_run:
-        training_images = select_evenly_spaced(training_images, QUICK_RUN_TRAINING_IMAGES)
-    selection_images = select_evenly_spaced(
-        validation_images, configuration.training.network_training.number_of_selection_images
+    best_model_path = experiment_directory / (
+        f"{experiment_directory.name}__best_model{reconstructor.BEST_MODEL_FILE_SUFFIX}"
     )
-    selection_evaluator = MaskedImageEvaluator(
-        selection_images, mask_maker, "checkpoint_selection", DATASET_NAME
-    )
-    best_model_path = experiment_directory / f"{experiment_directory.name}__best_model.keras"
-    ReconstructorTrainer(configuration, mask_maker, selection_evaluator).train(
+    upstream_checksum_before_training = reconstructor.calculate_upstream_weights_checksum()
+    ReconstructorTrainer(
+        configuration,
+        data_provider.mask_maker,
+        data_provider.make_selection_evaluator(
+            configuration.training.network_training.number_of_selection_images
+        ),
+    ).train(
         reconstructor,
-        training_images,
+        data_provider.load_training_images(),
         best_model_path,
         experiment_directory / "training_history.csv",
+    )
+    recorder.record_training_result(
+        reconstructor.BEST_MODEL_FILE_SUFFIX,
+        upstream_checksum_before_training,
+        reconstructor.calculate_upstream_weights_checksum(),
     )
     reconstructor.load_best_model(best_model_path)
     logger.info("Loaded the best model from %s.", best_model_path.name)
@@ -149,13 +140,10 @@ def train_reconstructor(
 
 def evaluate_reconstructor(
     reconstructor: ImageReconstructor,
-    mask_maker: MissingRegionMaskMaker,
-    validation_images: list[NamedImage],
+    validation_evaluator: MaskedImageEvaluator,
     experiment_directory: Path,
 ) -> None:
-    evaluations = MaskedImageEvaluator(
-        validation_images, mask_maker, "development_evaluation", DATASET_NAME
-    ).evaluate(reconstructor)
+    evaluations = validation_evaluator.evaluate(reconstructor)
     result_writer = ValidationResultWriter(experiment_directory)
     result_writer.write_metrics_per_image(evaluations)
     for summary_row in result_writer.write_summary(evaluations):
@@ -173,6 +161,10 @@ def main() -> int:
     arguments = parse_arguments()
     paths = RunEnvironmentPaths.from_arguments(arguments)
     configuration = ExperimentConfigurationLoader().load_configuration(arguments.configuration)
+    if arguments.deep_reconstructor_experiment_id:
+        configuration = configuration.use_deep_reconstructor_experiment(
+            arguments.deep_reconstructor_experiment_id
+        )
     if arguments.quick_run or configuration.training.quick_run:
         configuration = configuration.make_quick_variant()
     git_state = GitStateReader(REPOSITORY_DIRECTORY).read_git_state()

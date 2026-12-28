@@ -84,6 +84,8 @@ class RunInformationRecorder:
             "git_commit": git_state.commit,
             "git_has_uncommitted_changes": git_state.has_uncommitted_changes,
             "paths": paths.to_dictionary(),
+            "upstream_experiment_ids": list(configuration.upstream.values()),
+            "pretrained_weights": configuration.method_settings.get("pretrained_weights"),
         }
         self._save_information()
 
@@ -94,6 +96,21 @@ class RunInformationRecorder:
         self.information["split_fingerprint"] = split.fingerprint
         self.information["device_type"] = device_type
         self.information["gpu_name"] = gpu_name
+        self._save_information()
+
+    def record_training_result(
+        self,
+        best_model_format: str,
+        upstream_checksum_before_training: str | None,
+        upstream_checksum_after_training: str | None,
+    ) -> None:
+        self.information["best_model_format"] = best_model_format
+        self.information["upstream_weights_checksum_before_training"] = (
+            upstream_checksum_before_training
+        )
+        self.information["upstream_weights_checksum_after_training"] = (
+            upstream_checksum_after_training
+        )
         self._save_information()
 
     @property

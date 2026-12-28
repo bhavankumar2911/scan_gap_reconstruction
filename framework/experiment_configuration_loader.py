@@ -64,6 +64,13 @@ class ExperimentConfiguration:
             training=replace(self.training, quick_run=True, network_training=network_training),
         )
 
+    def use_deep_reconstructor_experiment(
+        self, experiment_identifier: str
+    ) -> "ExperimentConfiguration":
+        if set(self.upstream) != {"deep_reconstructor_experiment_id"}:
+            raise ValueError("Only fusion configurations use a deep reconstructor experiment.")
+        return replace(self, upstream={"deep_reconstructor_experiment_id": experiment_identifier})
+
     def _list_network_training_settings(self) -> dict[str, Any]:
         if self.training.network_training is None:
             return {}
