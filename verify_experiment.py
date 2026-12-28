@@ -26,9 +26,9 @@ def main() -> int:
         experiment_directory / "configuration.yaml"
     )
     data_provider = ExperimentDataProvider(paths.data_directory, SPLIT_PATH, configuration)
-    report = ExperimentVerifier(
-        paths.experiments_directory, make_reconstructor_registry(paths)
-    ).verify(experiment_directory, data_provider.make_validation_evaluator())
+    report = ExperimentVerifier(make_reconstructor_registry(paths)).verify(
+        experiment_directory, data_provider.make_validation_evaluator()
+    )
     for check in report.checks:
         print(f"{'PASS' if check.has_passed else 'FAIL'}: {check.name} ({check.reason})")
     print(f"Verdict: {report.verdict}")

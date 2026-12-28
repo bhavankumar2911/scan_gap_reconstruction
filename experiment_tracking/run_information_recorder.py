@@ -84,7 +84,9 @@ class RunInformationRecorder:
             "git_commit": git_state.commit,
             "git_has_uncommitted_changes": git_state.has_uncommitted_changes,
             "paths": paths.to_dictionary(),
-            "upstream_experiment_ids": list(configuration.upstream.values()),
+            "upstream_experiment_ids": [
+                value for name, value in configuration.upstream.items() if name.endswith("_id")
+            ],
             "pretrained_weights": configuration.method_settings.get("pretrained_weights"),
         }
         self._save_information()

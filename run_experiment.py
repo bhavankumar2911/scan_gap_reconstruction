@@ -20,6 +20,7 @@ from experiment_tracking.run_information_recorder import (
     GitStateReader,
     RunInformationRecorder,
 )
+from experiment_tracking.upstream_experiment_finder import UpstreamExperimentFinder
 from experiment_tracking.validation_result_writer import ValidationResultWriter
 from framework.experiment_configuration_loader import (
     ExperimentConfiguration,
@@ -95,7 +96,7 @@ def run_experiment_stages(
 
     validation_evaluator = data_provider.make_validation_evaluator()
     evaluate_reconstructor(reconstructor, validation_evaluator, experiment_directory)
-    report = ExperimentVerifier(paths.experiments_directory, registry).verify(
+    report = ExperimentVerifier(registry).verify(
         experiment_directory, validation_evaluator
     )
     for check in report.checks:
@@ -169,6 +170,12 @@ def main() -> int:
     if arguments.deep_reconstructor_experiment_id:
         configuration = configuration.use_deep_reconstructor_experiment(
             arguments.deep_reconstructor_experiment_id
+        )
+    elif configuration.upstream.get("deep_reconstructor_experiment_id", "") is None:
+        configuration = configuration.use_deep_reconstructor_experiment(
+            UpstreamExperimentFinder(paths.experiments_directory).find_newest_passed_experiment(
+                configuration.upstream["deep_reconstructor_configuration"]
+            )
         )
     if arguments.quick_run or configuration.training.quick_run:
         configuration = configuration.make_quick_variant()

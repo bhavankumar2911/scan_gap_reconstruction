@@ -21,4 +21,5 @@ training:
 loss:
   masked_absolute_error: 1.0
 upstream:
+  deep_reconstructor_configuration: big_lama_plain_absolute_error
   deep_reconstructor_experiment_id: null

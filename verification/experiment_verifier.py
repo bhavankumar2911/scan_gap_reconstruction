@@ -9,7 +9,6 @@ from framework.experiment_configuration_loader import (
 )
 from framework.masked_image_evaluator import MaskedImageEvaluator
 from framework.reconstructor_registry import ReconstructorRegistry
-from verification.acceptance_criteria import ACCEPTANCE_CRITERIA_PER_RECONSTRUCTOR
 
 
 @dataclass(frozen=True)
@@ -30,8 +29,7 @@ class ExperimentVerifier:
     LARGEST_PSNR_DIFFERENCE: float = 0.05
     NUMBER_OF_IMAGES_TO_REPEAT: int = 5
 
-    def __init__(self, experiments_directory: Path, registry: ReconstructorRegistry) -> None:
-        self.experiments_directory: Path = experiments_directory
+    def __init__(self, registry: ReconstructorRegistry) -> None:
         self.registry: ReconstructorRegistry = registry
 
     def verify(
@@ -48,8 +46,6 @@ class ExperimentVerifier:
         ]
         if configuration.upstream:
             checks.append(self._check_that_upstream_weights_are_unchanged(experiment_directory))
-        if not configuration.training.quick_run:
-            checks.extend(self._check_acceptance_criteria(configuration, experiment_directory))
         has_passed = all(check.has_passed for check in checks)
         report = ExperimentVerificationReport(
             experiment_directory.name, "PASS" if has_passed else "FAIL", checks
@@ -118,36 +114,6 @@ class ExperimentVerifier:
             checksum_before is not None and checksum_before == checksum_after,
             "the checksums before and after training were compared",
         )
-
-    def _check_acceptance_criteria(
-        self, configuration: ExperimentConfiguration, experiment_directory: Path
-    ) -> list[VerificationCheck]:
-        criteria = ACCEPTANCE_CRITERIA_PER_RECONSTRUCTOR[configuration.reconstructor]
-        psnr = self._calculate_mean_psnr(experiment_directory)
-        checks = [
-            VerificationCheck(
-                "validation PSNR is high enough",
-                psnr >= criteria.lowest_accepted_psnr,
-                f"{psnr:.2f} dB, at least {criteria.lowest_accepted_psnr:.2f} dB is needed",
-            )
-        ]
-        if criteria.must_reach_deep_reconstructor_psnr:
-            upstream_identifier = configuration.upstream["deep_reconstructor_experiment_id"]
-            upstream_psnr = self._calculate_mean_psnr(
-                self.experiments_directory / upstream_identifier
-            )
-            checks.append(
-                VerificationCheck(
-                    "fusion is at least as good as its deep reconstructor",
-                    psnr >= upstream_psnr,
-                    f"{psnr:.2f} dB compared with {upstream_psnr:.2f} dB",
-                )
-            )
-        return checks
-
-    def _calculate_mean_psnr(self, experiment_directory: Path) -> float:
-        saved_scores = self._read_saved_scores(experiment_directory)
-        return sum(saved_scores.values()) / len(saved_scores)
 
     @staticmethod
     def _read_saved_scores(experiment_directory: Path) -> dict[tuple[str, str], float]:

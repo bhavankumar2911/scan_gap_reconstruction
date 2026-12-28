@@ -24,7 +24,11 @@ class LearnedFusionReconstructorBuilder(ReconstructorBuilder):
             {"gap_length_exponent", "height_difference_softening"},
             "method_settings",
         )
-        check_exact_keys(configuration.upstream, {"deep_reconstructor_experiment_id"}, "upstream")
+        check_exact_keys(
+            configuration.upstream,
+            {"deep_reconstructor_configuration", "deep_reconstructor_experiment_id"},
+            "upstream",
+        )
         number_of_hidden_channels = configuration.architecture["hidden_channels"]
         if type(number_of_hidden_channels) is not int or number_of_hidden_channels < 1:
             raise ValueError("The setting hidden_channels must be a positive whole number.")
