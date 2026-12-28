@@ -41,13 +41,18 @@ class MaskedImageEvaluator:
             for pattern_name in self.mask_maker.pattern_names
         ]
 
-    def _evaluate_image(
-        self, reconstructor: ImageReconstructor, image: NamedImage, pattern_name: str
-    ) -> ImageEvaluation:
+    def hide_missing_pixels(
+        self, image: NamedImage, pattern_name: str
+    ) -> tuple[NDArray[numpy.float32], NDArray[numpy.bool_]]:
         missing_mask = self.mask_maker.make_fixed_mask(
             self.mask_purpose, self.dataset_name, image.name, pattern_name, image.pixels.shape
         )
-        measured_image = numpy.where(missing_mask, numpy.float32(0.0), image.pixels)
+        return numpy.where(missing_mask, numpy.float32(0.0), image.pixels), missing_mask
+
+    def _evaluate_image(
+        self, reconstructor: ImageReconstructor, image: NamedImage, pattern_name: str
+    ) -> ImageEvaluation:
+        measured_image, missing_mask = self.hide_missing_pixels(image, pattern_name)
         reconstructed_image = reconstructor.reconstruct(measured_image, missing_mask)
         self._check_guarantees(reconstructed_image, image.pixels, missing_mask)
         metrics = self.metric_calculator.calculate_metrics_on_missing_pixels(

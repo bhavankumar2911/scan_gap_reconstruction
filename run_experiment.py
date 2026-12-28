@@ -14,6 +14,7 @@ from experiment_tracking.experiment_directory_manager import (
 from experiment_tracking.experiment_identifier_maker import (
     ExperimentIdentifierMaker,
 )
+from experiment_tracking.qualitative_figure_maker import QualitativeFigureMaker
 from experiment_tracking.run_information_recorder import (
     GitState,
     GitStateReader,
@@ -155,6 +156,10 @@ def evaluate_reconstructor(
             summary_row["structural_similarity"],
             summary_row["logarithmic_power_spectrum_error"],
         )
+    figure_paths = QualitativeFigureMaker(experiment_directory).make_figures(
+        reconstructor, validation_evaluator, evaluations
+    )
+    logger.info("Saved %d qualitative figures.", len(figure_paths))
 
 
 def main() -> int:
