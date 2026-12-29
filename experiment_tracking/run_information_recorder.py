@@ -12,7 +12,7 @@ from framework.experiment_configuration_loader import (
     ExperimentConfiguration,
 )
 from framework.run_environment_paths import RunEnvironmentPaths
-from framework.sequence_level_dataset_splitter import SequenceLevelSplit
+from framework.sequence_level_split_loader import SequenceLevelSplit
 
 
 @dataclass(frozen=True)
@@ -92,9 +92,13 @@ class RunInformationRecorder:
         self._save_information()
 
     def record_data_and_device(
-        self, split: SequenceLevelSplit, device_type: str, gpu_name: str | None
+        self,
+        dataset_name: str,
+        split: SequenceLevelSplit,
+        device_type: str,
+        gpu_name: str | None,
     ) -> None:
-        self.information["dataset_names"] = [split.dataset_name]
+        self.information["dataset_names"] = [dataset_name]
         self.information["split_fingerprint"] = split.fingerprint
         self.information["device_type"] = device_type
         self.information["gpu_name"] = gpu_name

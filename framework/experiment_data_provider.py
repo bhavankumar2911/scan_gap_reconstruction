@@ -5,9 +5,9 @@ from datasets.dataset_source import DatasetSource
 from framework.experiment_configuration_loader import ExperimentConfiguration
 from framework.masked_image_evaluator import MaskedImageEvaluator
 from framework.missing_region_mask_maker import MissingRegionMaskMaker
-from framework.sequence_level_dataset_splitter import (
-    SequenceLevelDatasetSplitter,
+from framework.sequence_level_split_loader import (
     SequenceLevelSplit,
+    SequenceLevelSplitLoader,
 )
 from framework.split_image_provider import NamedImage, SplitImageProvider
 
@@ -31,9 +31,9 @@ class ExperimentDataProvider:
         dataset_source: DatasetSource = DatasetRegistry().make_dataset_source(
             self.DATASET_NAME, data_directory
         )
-        self.split: SequenceLevelSplit = SequenceLevelDatasetSplitter(
-            dataset_source, split_path
-        ).load_verified_split()
+        self.split: SequenceLevelSplit = SequenceLevelSplitLoader(
+            split_path
+        ).load_verified_split(dataset_source)
         self.image_provider: SplitImageProvider = SplitImageProvider(dataset_source, self.split)
         self.mask_maker: MissingRegionMaskMaker = MissingRegionMaskMaker(
             configuration.training.seed

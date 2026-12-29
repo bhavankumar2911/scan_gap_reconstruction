@@ -16,7 +16,7 @@ class RunEnvironmentPaths:
             "--data-directory": repository_directory / "data",
             "--experiments-directory": repository_directory / "experiments",
             "--comparisons-directory": repository_directory / "comparisons",
-            "--pretrained-weights-directory": repository_directory / "data" / "pretrained_weights",
+            "--pretrained-weights-directory": repository_directory / "pretrained_weights",
         }
         for argument_name, default_directory in default_directories.items():
             argument_parser.add_argument(argument_name, type=Path, default=default_directory)

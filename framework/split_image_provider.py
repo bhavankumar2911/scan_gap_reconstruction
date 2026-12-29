@@ -4,7 +4,7 @@ import numpy
 from numpy.typing import NDArray
 
 from datasets.dataset_source import DatasetSource
-from framework.sequence_level_dataset_splitter import SequenceLevelSplit
+from framework.sequence_level_split_loader import SequenceLevelSplit
 
 
 @dataclass(frozen=True)

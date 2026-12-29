@@ -31,6 +31,7 @@ from framework.image_reconstructor import ImageReconstructor
 from framework.masked_image_evaluator import MaskedImageEvaluator
 from framework.reconstructor_trainer import ReconstructorTrainer
 from framework.run_environment_paths import RunEnvironmentPaths
+from framework.sequence_level_split_loader import SequenceLevelSplitLoader
 from framework.trainable_image_reconstructor import TrainableImageReconstructor
 from reconstructors.registered_reconstructors import (
     make_reconstructor_registry,
@@ -78,7 +79,12 @@ def run_experiment_stages(
     device_type = device_reader.read_device_type()
     data_provider = ExperimentDataProvider(paths.data_directory, SPLIT_PATH, configuration)
     logger.info("The images match the frozen split.")
-    recorder.record_data_and_device(data_provider.split, device_type, device_reader.read_gpu_name())
+    recorder.record_data_and_device(
+        data_provider.DATASET_NAME,
+        data_provider.split,
+        device_type,
+        device_reader.read_gpu_name(),
+    )
     registry = make_reconstructor_registry(paths)
     reconstructor = registry.build_reconstructor(configuration)
     logger.info("Built %s.", type(reconstructor).__name__)
@@ -167,15 +173,22 @@ def main() -> int:
     arguments = parse_arguments()
     paths = RunEnvironmentPaths.from_arguments(arguments)
     configuration = ExperimentConfigurationLoader().load_configuration(arguments.configuration)
+    upstream_finder = UpstreamExperimentFinder(
+        paths.experiments_directory, SequenceLevelSplitLoader(SPLIT_PATH).load_split().fingerprint
+    )
     if arguments.deep_reconstructor_experiment_id:
         configuration = configuration.use_deep_reconstructor_experiment(
             arguments.deep_reconstructor_experiment_id
         )
     elif configuration.upstream.get("deep_reconstructor_experiment_id", "") is None:
         configuration = configuration.use_deep_reconstructor_experiment(
-            UpstreamExperimentFinder(paths.experiments_directory).find_newest_passed_experiment(
+            upstream_finder.find_newest_passed_experiment(
                 configuration.upstream["deep_reconstructor_configuration"]
             )
+        )
+    if configuration.upstream:
+        upstream_finder.check_that_experiment_used_current_split(
+            configuration.upstream["deep_reconstructor_experiment_id"]
         )
     if arguments.quick_run or configuration.training.quick_run:
         configuration = configuration.make_quick_variant()
