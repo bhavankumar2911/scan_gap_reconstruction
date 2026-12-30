@@ -47,6 +47,12 @@ class ExperimentDataProvider:
             return select_evenly_spaced(training_images, self.QUICK_RUN_TRAINING_IMAGES)
         return training_images
 
+    def make_training_monitoring_evaluator(self, number_of_images: int) -> MaskedImageEvaluator:
+        return self._make_evaluator(
+            select_evenly_spaced(self.image_provider.load_images("train"), number_of_images),
+            "training_monitoring",
+        )
+
     def make_selection_evaluator(self, number_of_selection_images: int) -> MaskedImageEvaluator:
         return self._make_evaluator(
             select_evenly_spaced(self.validation_images, number_of_selection_images),

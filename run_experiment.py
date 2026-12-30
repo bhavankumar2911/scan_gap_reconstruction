@@ -91,11 +91,11 @@ def run_experiment_stages(
 
     if isinstance(reconstructor, TrainableImageReconstructor):
         if (
-            recorder.is_running_on_colab
+            recorder.is_running_in_cloud
             and not configuration.training.quick_run
             and device_type != "cuda"
         ):
-            raise RuntimeError("Full training on Colab needs a GPU. Change the runtime type.")
+            raise RuntimeError("Full training needs a GPU. Change the runtime type or accelerator.")
         train_reconstructor(
             reconstructor, configuration, data_provider, experiment_directory, recorder
         )
@@ -124,13 +124,13 @@ def train_reconstructor(
     best_model_path = experiment_directory / (
         f"{experiment_directory.name}__best_model{reconstructor.BEST_MODEL_FILE_SUFFIX}"
     )
+    number_of_monitored_images = configuration.training.network_training.number_of_selection_images
     upstream_checksum_before_training = reconstructor.calculate_upstream_weights_checksum()
     ReconstructorTrainer(
         configuration,
         data_provider.mask_maker,
-        data_provider.make_selection_evaluator(
-            configuration.training.network_training.number_of_selection_images
-        ),
+        data_provider.make_training_monitoring_evaluator(number_of_monitored_images),
+        data_provider.make_selection_evaluator(number_of_monitored_images),
     ).train(
         reconstructor,
         data_provider.load_training_images(),

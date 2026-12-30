@@ -1,5 +1,6 @@
 import csv
 import logging
+from dataclasses import fields
 from pathlib import Path
 from typing import Any
 
@@ -7,36 +8,46 @@ import keras
 import numpy
 
 from framework.masked_image_evaluator import MaskedImageEvaluator
+from framework.reconstruction_metric_calculator import ReconstructionMetrics
 from framework.trainable_image_reconstructor import TrainableImageReconstructor
 
 logger: logging.Logger = logging.getLogger("scan_gap_reconstruction")
 
 
-class SelectionPeakSignalToNoiseRatioCallback(keras.callbacks.Callback):
+TRAINING_SET_NAME: str = "train"
+VALIDATION_SET_NAME: str = "validation"
+METRIC_NAMES: tuple[str, ...] = tuple(field.name for field in fields(ReconstructionMetrics))
+SELECTION_SCORE_NAME: str = f"{VALIDATION_SET_NAME}_peak_signal_to_noise_ratio"
+
+
+class TrainingAndValidationMetricsCallback(keras.callbacks.Callback):
     def __init__(
-        self, reconstructor: TrainableImageReconstructor, selection_evaluator: MaskedImageEvaluator
+        self,
+        reconstructor: TrainableImageReconstructor,
+        training_evaluator: MaskedImageEvaluator,
+        validation_evaluator: MaskedImageEvaluator,
     ) -> None:
         super().__init__()
         self.reconstructor: TrainableImageReconstructor = reconstructor
-        self.selection_evaluator: MaskedImageEvaluator = selection_evaluator
+        self.evaluators: dict[str, MaskedImageEvaluator] = {
+            TRAINING_SET_NAME: training_evaluator,
+            VALIDATION_SET_NAME: validation_evaluator,
+        }
 
     def on_epoch_end(self, epoch: int, logs: dict[str, Any] | None = None) -> None:
-        logs.update(self.calculate_selection_scores())
+        logs.update(self.calculate_metrics_of_both_sets())
 
-    def calculate_selection_scores(self) -> dict[str, float]:
-        metrics = [
-            evaluation.metrics for evaluation in self.selection_evaluator.evaluate(self.reconstructor)
-        ]
-        return {
-            "selection_psnr": float(
-                numpy.mean([image_metrics.peak_signal_to_noise_ratio for image_metrics in metrics])
-            ),
-            "selection_spectrum_error": float(
-                numpy.mean(
-                    [image_metrics.logarithmic_power_spectrum_error for image_metrics in metrics]
+    def calculate_metrics_of_both_sets(self) -> dict[str, float]:
+        average_metrics: dict[str, float] = {}
+        for set_name, evaluator in self.evaluators.items():
+            evaluations = evaluator.evaluate(self.reconstructor)
+            for metric_name in METRIC_NAMES:
+                average_metrics[f"{set_name}_{metric_name}"] = float(
+                    numpy.mean(
+                        [getattr(evaluation.metrics, metric_name) for evaluation in evaluations]
+                    )
                 )
-            ),
-        }
+        return average_metrics
 
 
 class BestModelSavingCallback(keras.callbacks.Callback):
@@ -52,8 +63,8 @@ class BestModelSavingCallback(keras.callbacks.Callback):
         self.score_to_beat: float = score_to_beat
 
     def on_epoch_end(self, epoch: int, logs: dict[str, Any] | None = None) -> None:
-        if logs["selection_psnr"] > self.score_to_beat:
-            self.score_to_beat = logs["selection_psnr"]
+        if logs[SELECTION_SCORE_NAME] > self.score_to_beat:
+            self.score_to_beat = logs[SELECTION_SCORE_NAME]
             self.reconstructor.save_best_model(self.best_model_path)
 
 
@@ -65,8 +76,11 @@ class TrainingHistoryCallback(keras.callbacks.Callback):
             "epoch",
             "loss",
             *loss_term_names,
-            "selection_psnr",
-            "selection_spectrum_error",
+            *(
+                f"{set_name}_{metric_name}"
+                for set_name in (TRAINING_SET_NAME, VALIDATION_SET_NAME)
+                for metric_name in METRIC_NAMES
+            ),
             "learning_rate",
         ]
 
@@ -85,5 +99,26 @@ class TrainingHistoryCallback(keras.callbacks.Callback):
 
 class EpochLoggingCallback(keras.callbacks.Callback):
     def on_epoch_end(self, epoch: int, logs: dict[str, Any] | None = None) -> None:
-        values = ", ".join(f"{name} {value:.5g}" for name, value in logs.items())
-        logger.info("Epoch %d: %s", epoch + 1, values)
+        self.log_epoch(epoch + 1, logs)
+
+    def log_epoch(self, epoch_number: int, values: dict[str, Any]) -> None:
+        metric_names = {
+            set_name: [f"{set_name}_{metric_name}" for metric_name in METRIC_NAMES]
+            for set_name in (TRAINING_SET_NAME, VALIDATION_SET_NAME)
+        }
+        training_step_names = [
+            name for name in values if name not in sum(metric_names.values(), start=[])
+        ]
+        if training_step_names:
+            self._log_values(epoch_number, "training step", training_step_names, values)
+        for set_name, names in metric_names.items():
+            self._log_values(epoch_number, set_name, names, values)
+
+    @staticmethod
+    def _log_values(
+        epoch_number: int, title: str, names: list[str], values: dict[str, Any]
+    ) -> None:
+        listed_values = ", ".join(
+            f"{name.removeprefix(f'{title}_')} {values[name]:.5g}" for name in names
+        )
+        logger.info("Epoch %d %s: %s", epoch_number, title, listed_values)

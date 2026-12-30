@@ -53,6 +53,10 @@ class GitStateReader:
 
 class RunInformationRecorder:
     RECORDED_PACKAGES: tuple[str, ...] = ("numpy", "scipy", "scikit-image", "keras", "torch")
+    CLOUD_MACHINE_VARIABLES: dict[str, str] = {
+        "kaggle": "KAGGLE_KERNEL_RUN_TYPE",
+        "colab": "COLAB_RELEASE_TAG",
+    }
 
     def __init__(self, experiment_directory: Path) -> None:
         self.information_path: Path = experiment_directory / "run_information.json"
@@ -76,7 +80,7 @@ class RunInformationRecorder:
             "seed": configuration.training.seed,
             "quick_run": configuration.training.quick_run,
             "is_reportable": git_state.is_clean_checkout and not configuration.training.quick_run,
-            "machine_type": "colab" if "COLAB_RELEASE_TAG" in os.environ else "local",
+            "machine_type": self._read_machine_type(),
             "platform": platform.platform(),
             "python_version": platform.python_version(),
             "package_versions": {name: version(name) for name in self.RECORDED_PACKAGES},
@@ -120,13 +124,19 @@ class RunInformationRecorder:
         self._save_information()
 
     @property
-    def is_running_on_colab(self) -> bool:
-        return self.information["machine_type"] == "colab"
+    def is_running_in_cloud(self) -> bool:
+        return self.information["machine_type"] in self.CLOUD_MACHINE_VARIABLES
 
     def record_end(self, status: str, end_time: datetime) -> None:
         self.information["status"] = status
         self.information["end_time"] = end_time.isoformat()
         self._save_information()
+
+    def _read_machine_type(self) -> str:
+        for machine_type, variable_name in self.CLOUD_MACHINE_VARIABLES.items():
+            if variable_name in os.environ:
+                return machine_type
+        return "local"
 
     def _save_information(self) -> None:
         self.information_path.write_text(

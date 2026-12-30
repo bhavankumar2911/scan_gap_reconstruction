@@ -14,9 +14,10 @@ from framework.missing_region_mask_maker import MissingRegionMaskMaker
 from framework.split_image_provider import NamedImage
 from framework.trainable_image_reconstructor import TrainableImageReconstructor
 from framework.training_callbacks import (
+    SELECTION_SCORE_NAME,
     BestModelSavingCallback,
     EpochLoggingCallback,
-    SelectionPeakSignalToNoiseRatioCallback,
+    TrainingAndValidationMetricsCallback,
     TrainingHistoryCallback,
 )
 from framework.training_loss_terms import LossTermMetric, TrainingLossCombiner
@@ -29,7 +30,8 @@ class ReconstructorTrainer:
         self,
         configuration: ExperimentConfiguration,
         mask_maker: MissingRegionMaskMaker,
-        selection_evaluator: MaskedImageEvaluator,
+        training_evaluator: MaskedImageEvaluator,
+        validation_evaluator: MaskedImageEvaluator,
     ) -> None:
         if configuration.training.network_training is None:
             raise ValueError("A trainable method needs the network training settings.")
@@ -37,7 +39,8 @@ class ReconstructorTrainer:
         self.seed: int = configuration.training.seed
         self.loss_weights: dict[str, float] = configuration.loss
         self.mask_maker: MissingRegionMaskMaker = mask_maker
-        self.selection_evaluator: MaskedImageEvaluator = selection_evaluator
+        self.training_evaluator: MaskedImageEvaluator = training_evaluator
+        self.validation_evaluator: MaskedImageEvaluator = validation_evaluator
 
     def train(
         self,
@@ -101,20 +104,21 @@ class ReconstructorTrainer:
         best_model_path: Path,
         training_history_path: Path,
     ) -> list[keras.callbacks.Callback]:
-        monitored_value = {"monitor": "selection_psnr", "mode": "max"}
-        selection_callback = SelectionPeakSignalToNoiseRatioCallback(
-            reconstructor, self.selection_evaluator
+        monitored_value = {"monitor": SELECTION_SCORE_NAME, "mode": "max"}
+        metrics_callback = TrainingAndValidationMetricsCallback(
+            reconstructor, self.training_evaluator, self.validation_evaluator
         )
         history_callback = TrainingHistoryCallback(training_history_path, list(self.loss_weights))
+        logging_callback = EpochLoggingCallback()
         score_to_beat = float("-inf")
         if reconstructor.HAS_PRETRAINED_STARTING_WEIGHTS:
-            starting_scores = selection_callback.calculate_selection_scores()
-            score_to_beat = starting_scores["selection_psnr"]
+            starting_metrics = metrics_callback.calculate_metrics_of_both_sets()
+            score_to_beat = starting_metrics[SELECTION_SCORE_NAME]
             reconstructor.save_best_model(best_model_path)
-            history_callback.write_row(0, starting_scores)
-            logger.info("Starting weights: selection_psnr %.3f", score_to_beat)
+            history_callback.write_row(0, starting_metrics)
+            logging_callback.log_epoch(0, starting_metrics)
         return [
-            selection_callback,
+            metrics_callback,
             keras.callbacks.ReduceLROnPlateau(
                 **monitored_value,
                 factor=self.settings.learning_rate_reduction_factor,
@@ -124,7 +128,7 @@ class ReconstructorTrainer:
             ),
             BestModelSavingCallback(reconstructor, best_model_path, score_to_beat),
             history_callback,
-            EpochLoggingCallback(),
+            logging_callback,
             keras.callbacks.TerminateOnNaN(),
             keras.callbacks.EarlyStopping(
                 **monitored_value,
